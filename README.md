@@ -127,19 +127,19 @@ confusion; they are in the git history up to commit `d210a8b`.
 | S3 | 2026-11-08 | P3's architecture from scratch, 1 GPU hour (control) | 274,450 | 298 KB | 70.3% | 42.4% | 29.5% | control only |
 | **Pt** | 2026-11-08 | P2 pruned to 50% width, 1 GPU hour | 144,330 | 171 KB | 65.4% | 34.6% | 21.9% | **on Hugging Face as Nano** |
 | St | 2026-11-08 | Pt's architecture from scratch, 1 GPU hour (control) | 144,330 | 171 KB | 63.9% | 32.3% | 17.4% | control only |
-| **D_QAT / P2_QAT / Pt_QAT** | 2026-11-24 | QAT unblocked (`scripts/qat_conv2d.py`: `Conv1D(5) → Conv2D((5,1))` + `StandaloneBNQuantizeConfig`, 10–14 min QAT per model) | 561K / 274K / 144K | **590 / 304 / 173 KB** | —* | **57.8% / 49.4% / 39.5%** | **49.9% / 39.3% / 27.4%** | **on GitHub Release & HF** (`*_qat_int8.tflite`; original PTQ files kept) |
+| D_QAT / P2_QAT / Pt_QAT | 2026-11-24 | quantization-aware training made possible (`scripts/qat_conv2d.py`: `Conv1D(5)` rewritten as `Conv2D((5,1))`, `StandaloneBNQuantizeConfig`), 10–14 min of QAT per model | 561K / 274K / 144K | 590 / 304 / 173 KB | —* | 57.8% / 49.4% / 39.5% | 49.9% / 39.3% / 27.4% | on the GitHub release and HF (`*_qat_int8.tflite`; the PTQ files stay) |
 
 n/m: not measured. *QAT models were scored on the full 19,408-row `split_manifest.json` held-out split (Base 67.9%, Small 60.8%, Nano 52.4% exact; CER 9.7%, 12.5%, 16.1%); `tstr_test` (2,078) and `donut_test` (2,563) are identical rows to the PTQ baselines above.
 
 #### Quantization-aware training (`scripts/qat_conv2d.py`, 2026-11-24)
 
-TF-MOT previously blocked QAT because it cannot fold `BatchNormalization` after `Conv1D` or after `Conv2D(activation="relu")`. Rewriting the four dilated `Conv1D(5)` sequence blocks as mathematically equivalent `Conv2D((5, 1))` blocks (copying 100% of trained float weights verbatim, max diff `< 3.2e-4`) and applying a `StandaloneBNQuantizeConfig` to the four post-ReLU body BNs lets TF-MOT fake-quantize 35/36 layers and recover all PTQ quantization loss (plus extra accuracy):
+Until now QAT was blocked: TF-MOT cannot fold `BatchNormalization` after a `Conv1D`, or after a `Conv2D(activation="relu")`. The four dilated `Conv1D(5)` sequence blocks are now rewritten as equivalent `Conv2D((5, 1))` blocks with the trained float weights copied over (largest output difference below `3.2e-4`), and the four batch-norm layers after a ReLU get a `StandaloneBNQuantizeConfig`. TF-MOT can then fake-quantize 35 of the 36 layers. After 10–14 minutes of QAT every model reads more lines exactly than its PTQ file:
 
-| Model, int8 | PTQ → **QAT** size | TS-TR exact (PTQ → **QAT**) | TS-TR CER | Donut exact (PTQ → **QAT**) | Donut CER |
+| Model, int8 | size, PTQ → QAT | TS-TR exact (PTQ → QAT) | TS-TR CER | Donut exact (PTQ → QAT) | Donut CER |
 |---|---:|---:|---:|---:|---:|
-| **Base (`D_QAT`)** | 598 → **590 KB** | 56.2% → **57.8% (+1.6)** | 18.8% → **17.6%** | 46.5% → **49.9% (+3.4)** | 12.6% → **10.8%** |
-| **Small (`P2_QAT`)** | 298 → **304 KB** | 46.0% → **49.4% (+3.4)** | 23.9% → **21.5%** | 33.2% → **39.3% (+6.1)** | 18.1% → **14.9%** |
-| **Nano (`Pt_QAT`)** | 171 → **173 KB** | 34.6% → **39.5% (+4.9)** | 31.4% → **27.3%** | 21.9% → **27.4% (+5.5)** | 24.7% → **19.8%** |
+| Base (`D_QAT`) | 598 → 590 KB | 56.2% → 57.8% (+1.6) | 18.8% → 17.6% | 46.5% → 49.9% (+3.4) | 12.6% → 10.8% |
+| Small (`P2_QAT`) | 298 → 304 KB | 46.0% → 49.4% (+3.4) | 23.9% → 21.5% | 33.2% → 39.3% (+6.1) | 18.1% → 14.9% |
+| Nano (`Pt_QAT`) | 171 → 173 KB | 34.6% → 39.5% (+4.9) | 31.4% → 27.3% | 21.9% → 27.4% (+5.5) | 24.7% → 19.8% |
 
 What worked and what did not:
 
