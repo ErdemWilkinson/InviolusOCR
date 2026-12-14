@@ -128,6 +128,7 @@ confusion; they are in the git history up to commit `d210a8b`.
 | **Pt** | 2026-11-08 | P2 pruned to 50% width, 1 GPU hour | 144,330 | 171 KB | 65.4% | 34.6% | 21.9% | **on Hugging Face as Nano** |
 | St | 2026-11-08 | Pt's architecture from scratch, 1 GPU hour (control) | 144,330 | 171 KB | 63.9% | 32.3% | 17.4% | control only |
 | D_QAT / P2_QAT / Pt_QAT | 2026-11-24 | quantization-aware training made possible (`scripts/qat_conv2d.py`: `Conv1D(5)` rewritten as `Conv2D((5,1))`, `StandaloneBNQuantizeConfig`), 10–14 min of QAT per model | 561K / 274K / 144K | 590 / 304 / 173 KB | —* | 57.8% / 49.4% / 39.5% | 49.9% / 39.3% / 27.4% | on the GitHub release and HF (`*_qat_int8.tflite`; the PTQ files stay) |
+| **v2 Large (`width=1.25`)** | 2026-12-14 | New larger tier (`scripts/train_v2.py`): `256×32` aspect-ratio-preserving pad (`TIME_STEPS=64`), native `Conv2D(use_bias=False)→BN→ReLU` + QAT (`47m float + 18m QAT`) | 870,370 | **895 KB** (`916,120 B`) | — | **62.2%** (17.5% CER) | **48.5%** (12.6% CER) | **on GitHub Release & HF** (`inviolusocr_v2_qat_int8.tflite`; Base/Small/Nano kept) |
 
 n/m: not measured. *QAT models were scored on the full 19,408-row `split_manifest.json` held-out split (Base 67.9%, Small 60.8%, Nano 52.4% exact; CER 9.7%, 12.5%, 16.1%); `tstr_test` (2,078) and `donut_test` (2,563) are identical rows to the PTQ baselines above.
 
@@ -140,6 +141,18 @@ Until now QAT was blocked: TF-MOT cannot fold `BatchNormalization` after a `Conv
 | Base (`D_QAT`) | 598 → 590 KB | 56.2% → 57.8% (+1.6) | 18.8% → 17.6% | 46.5% → 49.9% (+3.4) | 12.6% → 10.8% |
 | Small (`P2_QAT`) | 298 → 304 KB | 46.0% → 49.4% (+3.4) | 23.9% → 21.5% | 33.2% → 39.3% (+6.1) | 18.1% → 14.9% |
 | Nano (`Pt_QAT`) | 171 → 173 KB | 34.6% → 39.5% (+4.9) | 31.4% → 27.3% | 21.9% → 27.4% (+5.5) | 24.7% → 19.8% |
+
+#### v2 Large: `256×32` aspect-ratio-preserving + native QAT (`scripts/train_v2.py`, 2026-12-14)
+
+Keeping `Base` (590 KB), `Small` (304 KB), and `Nano` (173 KB) untouched, `v2 Large` (`width=1.25`, `870,370` params, **`895 KB`** / `916,120 B` full-int8) introduces two structural changes aimed at real scene text:
+1. **Aspect-ratio-preserving `256×32` input** (right-padded instead of squashing wide lines to `128×32`, giving `64` CTC time steps instead of `32`).
+2. **Native QAT-clean architecture** (`Conv2D(use_bias=False) → BatchNormalization → ReLU` + 4 dilated `Conv2D((5,1))` residual blocks), trained for 47 min float + 18 min QAT.
+
+| Metric (same test rows) | `v2 Large` Float | **`v2 Large` QAT int8 (`895 KB`)** | vs `Base QAT` (`590 KB`) |
+|---|---:|---:|---:|
+| **TS-TR scene text** (2,078 real photos) | 62.7% exact (17.2% CER) | **62.2% exact (17.5% CER)** | **+4.4 pts exact** (new record!) |
+| **Donut documents** (2,563 rows) | 49.2% exact (12.5% CER) | **48.5% exact (12.6% CER)** | -1.4 pts exact (+2.0 vs PTQ Base) |
+| **License plates** (250 crops, OOD) | 1.6% exact (52.6% CER) | 1.2% exact (54.6% CER) | Not trained on plates |
 
 What worked and what did not:
 
