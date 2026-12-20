@@ -17,8 +17,11 @@ TensorFlow training pipeline, not ESP-IDF firmware) with its own, much larger
 dataset.
 
 **Status:** the training pipeline works end to end. Speed, memory and output on
-real input are measured on an ESP32-P4 board. It is not integrated into any
-firmware yet.
+real input are measured on an ESP32-P4 board. On ESP32-S3 (`esp-tflite-micro 1.4.2`,
+tested 2026-12-20), the currently published dynamic-batch `.tflite` exports fail
+`AllocateTensors()` because `REDUCE_PROD` (emitted by dynamic-batch `Reshape`) is not
+implemented in `esp-tflite-micro`; static `batch=1` re-export is required before S3/C6
+TFLM deployment. It is not integrated into any firmware yet.
 
 | Model | Params | int8 file | Held-out | TS-TR | Donut | ESP32-P4, one line |
 |---|---:|---:|---:|---:|---:|---:|
