@@ -18,10 +18,13 @@ dataset.
 
 **Status:** the training pipeline works end to end. Speed, memory and output on
 real input are measured on an ESP32-P4 board. On ESP32-S3 (`esp-tflite-micro 1.4.2`,
-tested 2026-12-20), the currently published dynamic-batch `.tflite` exports fail
-`AllocateTensors()` because `REDUCE_PROD` (emitted by dynamic-batch `Reshape`) is not
-implemented in `esp-tflite-micro`; static `batch=1` re-export is required before S3/C6
-TFLM deployment. It is not integrated into any firmware yet.
+tested 2026-12-20, and re-verified on `ESP32-S3 N16R8` with `esp-tflite-micro 1.4.4`,
+2026-12-21), the currently published dynamic-batch `.tflite` exports fail
+`AllocateTensors()` because `REDUCE_PROD` / `GATHER` (emitted by dynamic-batch shape ops;
+latest log: `Failed to get registration from op code GATHER` -> `ALLOC_FAIL` on Nano QAT,
+followed by `LoadProhibited` on Small QAT) are not implemented in `esp-tflite-micro`;
+static `batch=1` re-export is required before S3/C6 TFLM deployment. It is not integrated
+into any firmware yet.
 
 | Model | Params | int8 file | Held-out | TS-TR | Donut | ESP32-P4, one line |
 |---|---:|---:|---:|---:|---:|---:|
