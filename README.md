@@ -44,4 +44,4 @@ python scripts/train_v3_gtc.py \
 
 ## License
 
-Code: MIT. Weights: `CC BY-NC-SA 4.0` (inherited from non-commercial training splits).
+Code: [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)). Weights: `CC BY-NC-SA 4.0` (inherited from non-commercial training splits; see [MODEL_LICENSE.md](MODEL_LICENSE.md)).
