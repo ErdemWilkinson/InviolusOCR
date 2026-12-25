@@ -346,6 +346,8 @@ def main() -> None:
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--gtc-weight", type=float, default=0.35)
+    ap.add_argument("--init-keras", type=Path, default=None, help="Warm-start body weights from prior v3 .keras")
+    ap.add_argument("--donut-oversample", type=int, default=1, help="Repeat factor for donut rows in train split")
     ap.add_argument("--max-rows", type=int, default=0, help=">0 for smoke tests")
     args = ap.parse_args()
 
@@ -366,11 +368,22 @@ def main() -> None:
         tr_rel, va_rel = v1.split_indices(rows_p, groups_p)
     tr_idx = perm[tr_rel]
     va_idx = perm[va_rel]
+    if args.donut_oversample > 1:
+        donut_mask = np.array(["donut" in str(rows[i].get("_base", "")).lower() or "donut" in str(rows[i].get("source", "")).lower() or "donut" in str(rows[i].get("image", "")).lower() for i in tr_idx])
+        donut_ids = tr_idx[donut_mask]
+        if len(donut_ids) > 0:
+            tr_idx = np.concatenate([tr_idx] + [donut_ids] * (args.donut_oversample - 1))
+            rng.shuffle(tr_idx)
+            print(f"Oversampled {len(donut_ids)} donut rows x{args.donut_oversample} -> tr_idx={len(tr_idx)}", flush=True)
 
     in_len = np.full((len(rows), 1), TIME_STEPS, dtype=np.int32)
     lab_len = lengths[:, None]
 
     recog = build_v3_body(width=args.width, static_batch=None)
+    if args.init_keras is not None and args.init_keras.exists():
+        prev = tf.keras.models.load_model(args.init_keras, compile=False)
+        recog.set_weights(prev.get_weights())
+        print(f"Warm-started v3 body weights from {args.init_keras}", flush=True)
     print(f"InviolusOCR v3-GTC params: {recog.count_params():,} (width={args.width}, gtc={args.gtc_weight})", flush=True)
     tr_model = build_gtc_training_model(recog, lr=args.lr, gtc_weight=args.gtc_weight)
 
