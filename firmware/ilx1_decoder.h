@@ -98,6 +98,30 @@ struct Ilx1Lexicon {
         return -1.0f;
     }
 
+    // Lookup with Turkish inflectional suffix fallback (matches Python rescore_v2)
+    float lookup_with_suffix(const uint8_t* utf8, size_t len, bool& is_exact) const {
+        float fq = lookup_word(utf8, len);
+        if (fq >= 0.0f) { is_exact = true; return fq; }
+        is_exact = false;
+        if (len < 5) return -1.0f;
+        static const char* const kSuf[] = {
+            "lar","ler","dan","den","tan","ten","d\xC4\xB1r","dir","dur","d\xC3\xBCr",
+            "t\xC4\xB1r","tir","tur","t\xC3\xBCr","l\xC4\xB1k","lik","luk","l\xC3\xBCk",
+            "m\xC4\xB1\xC5\x9F","mi\xC5\x9F","mu\xC5\x9F","m\xC3\xBC\xC5\x9F","yor","n\xC4\xB1n","nin","nun","n\xC3\xBCn",
+            "da","de","ta","te","\xC4\xB1n","in","un","\xC3\xBCn","ya","ye","s\xC4\xB1","si","su","s\xC3\xBC",
+            "la","le","na","ne","ca","ce","l\xC4\xB1","li","lu","l\xC3\xBC",
+            "\xC4\xB1","i","u","\xC3\xBC","a","e"
+        };
+        for (const char* s : kSuf) {
+            size_t sl = strlen(s);
+            if (len > sl + 2 && memcmp(utf8 + (len - sl), s, sl) == 0) {
+                float sf = lookup_word(utf8, len - sl);
+                if (sf >= 0.0f) return sf * 0.7f;
+            }
+        }
+        return -1.0f;
+    }
+
     // Returns quantized logp of a 4-gram (or oov_lp = -6.9f)
     float lookup_ngram(uint32_t h, float oov_lp = -6.9f) const {
         if (!n_ngrams) return oov_lp;
@@ -314,10 +338,12 @@ struct BeamWorkspace {
                         bool clean = (upper_cnt == 0) || (upper_cnt == wlen_chars) || (upper_cnt == 1 && first_upper);
                         if (!clean) bonus -= case_pen;
                     }
-                    float fq = lex.lookup_word(wbuf, wlen_bytes);
+                    bool is_exact = false;
+                    float fq = lex.lookup_with_suffix(wbuf, wlen_bytes, is_exact);
                     if (fq >= 0.0f) {
                         float scale = (wlen_chars == 2) ? 0.6f : 1.0f;
-                        bonus += scale * (word_bonus + freq_w * fq);
+                        float base_b = is_exact ? word_bonus : (word_bonus * 0.5f);
+                        bonus += scale * (base_b + freq_w * fq);
                     }
                     // Char 4-gram LM over UTF-8 bytes (exact match for ASCII/UTF-8 4-byte sliding or codepoints)
                     if (wlen_chars >= 3 && lex.n_ngrams > 0) {
