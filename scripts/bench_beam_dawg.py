@@ -209,7 +209,11 @@ def ctc_prefix_beam_search(
             beam = {pref: (log_add(pb, pnb) + p_b_step, -math.inf) for pref, (pb, pnb) in beam.items()}
             continue
 
-        cand_ids = np.argpartition(row, -top_k)[-top_k:]
+        # Exclude pad (0) and blank_id before top-k selection to match C++ BeamWorkspace::run_beam
+        masked_row = row.copy()
+        masked_row[0] = -math.inf
+        masked_row[blank_id] = -math.inf
+        cand_ids = np.argpartition(masked_row, -top_k)[-top_k:]
         next_beam: dict[tuple[int, ...], list[float]] = {}
 
         for pref, (pb, pnb) in beam.items():

@@ -71,7 +71,8 @@ def predict_int8(tflite_path: Path, images: np.ndarray, decode) -> list[str]:
     out_scale, out_zero = out["quantization"]
     predictions = []
     for image in images:
-        interpreter.set_tensor(inp["index"], np.round(image / in_scale + in_zero).astype(inp["dtype"])[np.newaxis])
+        q = np.clip(np.round(image / in_scale + in_zero), -128, 127).astype(inp["dtype"])[np.newaxis]
+        interpreter.set_tensor(inp["index"], q)
         interpreter.invoke()
         raw = interpreter.get_tensor(out["index"])[0]
         predictions.append(decode((raw.astype(np.float32) - out_zero) * out_scale))

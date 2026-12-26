@@ -65,7 +65,7 @@ def main() -> None:
     correct = total_edits = total_chars = 0
     for row in rows:
         image = load_image(Path(row["base"]) / row["image"])
-        quantized = np.round(image / in_scale + in_zero).astype(input_detail["dtype"])[np.newaxis, ...]
+        quantized = np.clip(np.round(image / in_scale + in_zero), -128, 127).astype(input_detail["dtype"])[np.newaxis, ...]
         interpreter.set_tensor(input_detail["index"], quantized)
         interpreter.invoke()
         raw_output = interpreter.get_tensor(output_detail["index"])[0]

@@ -53,6 +53,14 @@ static inline float log_add(float a, float b) {
     return b + log1pf(expf(a - b));
 }
 
+static inline size_t utf8_char_len(const uint8_t* p, size_t byte_len) {
+    size_t chars = 0;
+    for (size_t i = 0; i < byte_len; ++i) {
+        if ((p[i] & 0xC0u) != 0x80u) ++chars;
+    }
+    return chars;
+}
+
 // ILX1 binary Flash lexicon view (0 RAM)
 struct Ilx1Lexicon {
     const uint8_t* idx_ptr  = nullptr;
@@ -98,23 +106,28 @@ struct Ilx1Lexicon {
         return -1.0f;
     }
 
-    // Lookup with Turkish inflectional suffix fallback (matches Python rescore_v2)
+    // Lookup with Turkish inflectional suffix fallback (matches Python rescore_v2 exactly)
     float lookup_with_suffix(const uint8_t* utf8, size_t len, bool& is_exact) const {
         float fq = lookup_word(utf8, len);
         if (fq >= 0.0f) { is_exact = true; return fq; }
         is_exact = false;
-        if (len < 5) return -1.0f;
+        size_t wchars = utf8_char_len(utf8, len);
+        if (wchars < 5) return -1.0f;
         static const char* const kSuf[] = {
+            "lar\xC4\xB1ndan","lerinden","lar\xC4\xB1nda","lerinde","lar\xC4\xB1m\xC4\xB1z","lerimiz",
+            "lardan","lerden","lar\xC4\xB1na","lerine","lar\xC4\xB1n\xC4\xB1","lerini",
+            "daki","deki","taki","teki","ndan","nden","n\xC4\xB1n","nin","nun","n\xC3\xBCn",
             "lar","ler","dan","den","tan","ten","d\xC4\xB1r","dir","dur","d\xC3\xBCr",
             "t\xC4\xB1r","tir","tur","t\xC3\xBCr","l\xC4\xB1k","lik","luk","l\xC3\xBCk",
-            "m\xC4\xB1\xC5\x9F","mi\xC5\x9F","mu\xC5\x9F","m\xC3\xBC\xC5\x9F","yor","n\xC4\xB1n","nin","nun","n\xC3\xBCn",
+            "m\xC4\xB1\xC5\x9F","mi\xC5\x9F","mu\xC5\x9F","m\xC3\xBC\xC5\x9F",
+            "yor","cak","cek","maz","mez","s\xC4\xB1z","siz","suz","s\xC3\xBCz",
             "da","de","ta","te","\xC4\xB1n","in","un","\xC3\xBCn","ya","ye","s\xC4\xB1","si","su","s\xC3\xBC",
-            "la","le","na","ne","ca","ce","l\xC4\xB1","li","lu","l\xC3\xBC",
-            "\xC4\xB1","i","u","\xC3\xBC","a","e"
+            "la","le","na","ne","ca","ce","\xC3\xA7" "a","\xC3\xA7" "e","l\xC4\xB1","li","lu","l\xC3\xBC"
         };
         for (const char* s : kSuf) {
             size_t sl = strlen(s);
-            if (len > sl + 2 && memcmp(utf8 + (len - sl), s, sl) == 0) {
+            size_t schars = utf8_char_len((const uint8_t*)s, sl);
+            if (len > sl && wchars >= schars + 3 && memcmp(utf8 + (len - sl), s, sl) == 0) {
                 float sf = lookup_word(utf8, len - sl);
                 if (sf >= 0.0f) return sf * 0.7f;
             }
@@ -304,7 +317,8 @@ struct BeamWorkspace {
         float best_sc = -1e30f;
 
         uint8_t wbuf[68];
-        uint8_t ngbuf[16];
+        uint8_t ngbuf[56];
+        size_t  cp_off[56];
 
         for (int i = 0; i < cur_n; ++i) {
             float lp = cur[i].total();
@@ -345,18 +359,33 @@ struct BeamWorkspace {
                         float base_b = is_exact ? word_bonus : (word_bonus * 0.5f);
                         bonus += scale * (base_b + freq_w * fq);
                     }
-                    // Char 4-gram LM over UTF-8 bytes (exact match for ASCII/UTF-8 4-byte sliding or codepoints)
+                    // Char 4-gram LM over UTF-8 codepoints (matches Python "^^^" + word + "$" exactly)
                     if (wlen_chars >= 3 && lex.n_ngrams > 0) {
-                        // Simple byte-padded 4-gram probe matching Python "^^^" + word + "$"
                         ngbuf[0] = '^'; ngbuf[1] = '^'; ngbuf[2] = '^';
-                        size_t copy_n = wlen_bytes < 12 ? wlen_bytes : 12;
+                        // Cap at 48 UTF-8 bytes without splitting a multi-byte codepoint
+                        size_t copy_n = 0;
+                        while (copy_n < wlen_bytes && copy_n < 48) {
+                            size_t next_b = copy_n + 1;
+                            while (next_b < wlen_bytes && (wbuf[next_b] & 0xC0u) == 0x80u) ++next_b;
+                            if (next_b > 48) break;
+                            copy_n = next_b;
+                        }
                         memcpy(ngbuf + 3, wbuf, copy_n);
                         ngbuf[3 + copy_n] = '$';
                         size_t total_n = 4 + copy_n;
+                        size_t n_cp = 0;
+                        for (size_t b = 0; b < total_n; ++b) {
+                            if ((ngbuf[b] & 0xC0u) != 0x80u && n_cp + 1 < 56) {
+                                cp_off[n_cp++] = b;
+                            }
+                        }
+                        cp_off[n_cp] = total_n;
                         float lm_sum = 0.0f;
                         int cnt = 0;
-                        for (size_t k = 0; k + 4 <= total_n; ++k) {
-                            lm_sum += lex.lookup_ngram(fnv1a_32(ngbuf + k, 4));
+                        for (size_t k = 0; k + 4 <= n_cp; ++k) {
+                            size_t s_off = cp_off[k];
+                            size_t e_off = cp_off[k + 4];
+                            lm_sum += lex.lookup_ngram(fnv1a_32(ngbuf + s_off, e_off - s_off));
                             ++cnt;
                         }
                         if (cnt > 0) bonus += char_lm_w * (lm_sum / (float)cnt);

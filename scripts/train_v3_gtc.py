@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import time
@@ -63,10 +64,14 @@ def load_image_aspect(path: Path) -> np.ndarray:
 def make_arrays_v3(rows: list[dict[str, str]], cache_dir: Path | None = None):
     if cache_dir is not None:
         cache_dir.mkdir(parents=True, exist_ok=True)
-        img_f = cache_dir / f"imgs_{len(rows)}.npy"
-        meta_f = cache_dir / f"meta_{len(rows)}.npz"
+        h = hashlib.sha256()
+        for r in rows:
+            h.update(f"{r.get('_base','')}|{r.get('image','')}|{r.get('text','')}|{r.get('group','')}\n".encode("utf-8"))
+        cache_key = f"{len(rows)}_{h.hexdigest()[:12]}"
+        img_f = cache_dir / f"imgs_{cache_key}.npy"
+        meta_f = cache_dir / f"meta_{cache_key}.npz"
         if img_f.exists() and meta_f.exists():
-            print(f"Loading cached OCR v3 arrays from {cache_dir} ({len(rows)} rows)", flush=True)
+            print(f"Loading cached OCR v3 arrays from {cache_dir} ({cache_key})", flush=True)
             imgs = np.load(img_f, mmap_mode="r")
             m = np.load(meta_f, allow_pickle=True)
             return imgs, m["labels"], m["lengths"], m["groups"]
@@ -406,7 +411,8 @@ def main() -> None:
 
     rep_idx = tr_idx[:min(256, len(tr_idx))]
     rep_imgs_u8 = np.array([images_u8[i] for i in rep_idx], dtype=np.uint8)
-    ptq_meta = export_static_int8(recog, args.width, rep_imgs_u8, args.out / "inviolusocr_v3_ptq_int8.tflite", is_qat=False)
+    ptq_path = args.out / "inviolusocr_v3_ptq_int8.tflite"
+    ptq_meta = export_static_int8(recog, args.width, rep_imgs_u8, ptq_path, is_qat=False)
 
     # Native TF-MOT QAT on static-ready pure-2D body (GTC head dropped!)
     qat_base = build_v3_body(width=args.width, static_batch=None)
@@ -426,7 +432,8 @@ def main() -> None:
     qat_meta = export_static_int8(qat_recog, args.width, rep_imgs_u8, tflite_path, is_qat=True)
 
     if args.max_rows == 0:
-        score_v3(recog, tflite_path, args.out / "benchmark_v3.json", {"ptq": ptq_meta, "qat": qat_meta})
+        score_v3(recog, ptq_path, args.out / "benchmark_v3_ptq.json", {"ptq": ptq_meta, "variant": "ptq_int8"})
+        score_v3(recog, tflite_path, args.out / "benchmark_v3.json", {"ptq": ptq_meta, "qat": qat_meta, "variant": "qat_int8"})
     else:
         print("Smoke test completed successfully!", flush=True)
 

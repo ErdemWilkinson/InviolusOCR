@@ -242,9 +242,14 @@ def main() -> None:
     )
     # Export QAT full-int8 TFLite while qat_recog is in memory!
     export_qat_int8(qat_recog, rep_imgs, args.out / "erdem_ocr_int8.tflite")
-    # Save original float equiv alongside the QAT int8 tflite so benchmark.py can compare float vs QAT int8
-    equiv.save(args.out / "erdem_ocr.keras")
-    print(f"Saved float equiv + QAT int8 tflite to {args.out}", flush=True)
+    # Save post-QAT weights explicitly instead of overwriting erdem_ocr.keras with pre-QAT float equiv
+    qat_recog.save_weights(args.out / "erdem_ocr_qat.weights.h5")
+    try:
+        qat_recog.save(args.out / "erdem_ocr_qat.keras")
+    except Exception as e:
+        print(f"Note: full wrapped QAT keras save skipped ({e}); post-QAT weights saved to erdem_ocr_qat.weights.h5", flush=True)
+    equiv.save(args.out / "erdem_ocr_float_pre_qat.keras")
+    print(f"Saved post-QAT weights + pre-QAT float equiv + QAT int8 tflite to {args.out}", flush=True)
 
 
 if __name__ == "__main__":
